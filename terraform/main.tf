@@ -51,9 +51,8 @@ data "oci_core_images" "arm_ol8" {
 }
 
 # ─── Resolve tenancy namespace (used for Object Storage) ──────────────────────
-data "oci_objectstorage_namespace" "ns" {
-  compartment_id = oci_identity_compartment.main.id
-}
+# Looked up tenancy-wide: a just-created compartment may not resolve yet.
+data "oci_objectstorage_namespace" "ns" {}
 
 locals {
   arm_image_id = data.oci_core_images.arm_ol8.images[0].id
@@ -68,12 +67,12 @@ locals {
 module "network" {
   source = "./modules/network"
 
-  compartment_ocid    = oci_identity_compartment.main.id
-  project_name        = var.project_name
-  vcn_cidr            = var.vcn_cidr
-  public_subnet_cidr  = var.public_subnet_cidr
-  private_subnet_cidr = var.private_subnet_cidr
-  tags                = local.common_tags
+  compartment_ocid   = oci_identity_compartment.main.id
+  project_name       = var.project_name
+  vcn_cidr           = var.vcn_cidr
+  public_subnet_cidr = var.public_subnet_cidr
+  db_subnet_cidr     = var.db_subnet_cidr
+  tags               = local.common_tags
 }
 
 module "compute" {
@@ -84,7 +83,7 @@ module "compute" {
   arm_image_id        = local.arm_image_id
   ssh_public_key_path = var.ssh_public_key_path
   public_subnet_id    = module.network.public_subnet_id
-  private_subnet_id   = module.network.private_subnet_id
+  db_subnet_id        = module.network.db_subnet_id
   app_nsg_id          = module.network.app_nsg_id
   db_nsg_id           = module.network.db_nsg_id
   app_ocpus           = var.app_ocpus
@@ -122,11 +121,12 @@ module "github_secrets" {
   github_repo      = var.gh_repo
   environment_name = "production"
 
-  # Repository secrets
+  # Repository secrets. Key files are trimmed because the workflow adds a newline when
+  # it writes them; untrimmed, every run would change the secrets.
   repo_secrets = {
-    OCI_SSH_PRIVATE_KEY = file(replace(var.ssh_public_key_path, ".pub", ""))
-    OCI_SSH_PUBLIC_KEY  = file(var.ssh_public_key_path)
-    OCI_API_KEY_PEM     = file(var.private_key_path)
+    OCI_SSH_PRIVATE_KEY = trimspace(file(replace(var.ssh_public_key_path, ".pub", "")))
+    OCI_SSH_PUBLIC_KEY  = trimspace(file(var.ssh_public_key_path))
+    OCI_API_KEY_PEM     = trimspace(file(var.private_key_path))
     TF_TENANCY_OCID     = var.tenancy_ocid
     TF_USER_OCID        = var.user_ocid
     TF_FINGERPRINT      = var.fingerprint

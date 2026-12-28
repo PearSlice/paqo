@@ -10,12 +10,6 @@ data "github_repository" "repo" {
   name = var.github_repo
 }
 
-# ─── Ensure the environment exists ───────────────────────────────────────────
-resource "github_repository_environment" "env" {
-  repository  = data.github_repository.repo.name
-  environment = var.environment_name
-}
-
 # ─── Repository secrets ───────────────────────────────────────────────────────
 resource "github_actions_secret" "repo" {
   for_each = local.repo_secret_keys
@@ -25,12 +19,15 @@ resource "github_actions_secret" "repo" {
   value       = var.repo_secrets[each.key]
 }
 
+# The environment itself is not managed here: creating it needs a token with
+# Administration access. It must already exist (GitHub creates it the first time a
+# workflow job uses it, or add it under Settings → Environments).
 # ─── Environment secrets (production) ────────────────────────────────────────
 resource "github_actions_environment_secret" "env" {
   for_each = local.env_secret_keys
 
   repository  = data.github_repository.repo.name
-  environment = github_repository_environment.env.environment
+  environment = var.environment_name
   secret_name = each.key
   value       = var.env_secrets[each.key]
 }

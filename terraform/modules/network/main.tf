@@ -16,14 +16,9 @@ resource "oci_core_internet_gateway" "igw" {
   freeform_tags  = var.tags
 }
 
-resource "oci_core_nat_gateway" "nat" {
-  compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.main.id
-  display_name   = "${var.project_name}-nat"
-  freeform_tags  = var.tags
-}
-
 # ─── Route tables ────────────────────────────────────────────────────────────
+# Shared by both subnets. Free Tier tenancies have a NAT gateway limit of 0, so the
+# DB VM reaches the internet (package installs) through the internet gateway too.
 resource "oci_core_route_table" "public" {
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.main.id
@@ -32,20 +27,6 @@ resource "oci_core_route_table" "public" {
 
   route_rules {
     network_entity_id = oci_core_internet_gateway.igw.id
-    destination       = "0.0.0.0/0"
-    destination_type  = "CIDR_BLOCK"
-  }
-}
-
-resource "oci_core_route_table" "private" {
-  compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.main.id
-  display_name   = "${var.project_name}-private-rt"
-  freeform_tags  = var.tags
-
-  # NAT lets the DB VM reach the internet for OS updates (outbound only)
-  route_rules {
-    network_entity_id = oci_core_nat_gateway.nat.id
     destination       = "0.0.0.0/0"
     destination_type  = "CIDR_BLOCK"
   }
@@ -84,10 +65,13 @@ resource "oci_core_security_list" "public" {
   }
 }
 
-resource "oci_core_security_list" "private" {
+# The DB VM has a public IP (outbound only), so these rules are what keeps it closed:
+# no ingress from the internet, and SSH only from the app subnet (jump host).
+# PostgreSQL access is granted by the DB NSG below, to the app NSG only.
+resource "oci_core_security_list" "db" {
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.main.id
-  display_name   = "${var.project_name}-private-sl"
+  display_name   = "${var.project_name}-db-sl"
   freeform_tags  = var.tags
 
   egress_security_rules {
@@ -95,11 +79,19 @@ resource "oci_core_security_list" "private" {
     destination = "0.0.0.0/0"
   }
 
-  # Only allow inbound from within the VCN
   ingress_security_rules {
-    protocol = "all"
-    source   = var.vcn_cidr
+    protocol = "6" # TCP
+    source   = var.public_subnet_cidr
+    tcp_options {
+      min = 22
+      max = 22
+    }
   }
+}
+
+moved {
+  from = oci_core_security_list.private
+  to   = oci_core_security_list.db
 }
 
 # ─── Subnets ─────────────────────────────────────────────────────────────────
@@ -114,16 +106,15 @@ resource "oci_core_subnet" "public" {
   freeform_tags     = var.tags
 }
 
-resource "oci_core_subnet" "private" {
-  compartment_id             = var.compartment_ocid
-  vcn_id                     = oci_core_vcn.main.id
-  display_name               = "${var.project_name}-private-subnet"
-  cidr_block                 = var.private_subnet_cidr
-  dns_label                  = "private"
-  prohibit_public_ip_on_vnic = true
-  route_table_id             = oci_core_route_table.private.id
-  security_list_ids          = [oci_core_security_list.private.id]
-  freeform_tags              = var.tags
+resource "oci_core_subnet" "db" {
+  compartment_id    = var.compartment_ocid
+  vcn_id            = oci_core_vcn.main.id
+  display_name      = "${var.project_name}-db-subnet"
+  cidr_block        = var.db_subnet_cidr
+  dns_label         = "db"
+  route_table_id    = oci_core_route_table.public.id
+  security_list_ids = [oci_core_security_list.db.id]
+  freeform_tags     = var.tags
 }
 
 # ─── Network Security Groups ──────────────────────────────────────────────────
