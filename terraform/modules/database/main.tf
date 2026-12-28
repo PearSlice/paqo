@@ -4,6 +4,26 @@
 # Prerequisites: the SSH agent must have your private key loaded, or
 # set TF_VAR_ssh_private_key_path and adjust the connection block below.
 
+locals {
+  # Identifiers and literals are SQL-escaped; the scripts then travel base64-encoded
+  # so no character in the password can be interpreted by a shell.
+  db_ident   = "\"${replace(var.db_name, "\"", "\"\"")}\""
+  user_ident = "\"${replace(var.db_user, "\"", "\"\"")}\""
+  db_lit     = "'${replace(var.db_name, "'", "''")}'"
+  user_lit   = "'${replace(var.db_user, "'", "''")}'"
+  pass_lit   = "'${replace(var.db_password, "'", "''")}'"
+
+  # Idempotent: creates the role and database only if missing
+  setup_sql = <<-SQL
+    SELECT format('CREATE ROLE %I LOGIN', ${local.user_lit}) WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${local.user_lit})\gexec
+    ALTER ROLE ${local.user_ident} WITH LOGIN PASSWORD ${local.pass_lit};
+    SELECT format('CREATE DATABASE %I OWNER %I', ${local.db_lit}, ${local.user_lit}) WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = ${local.db_lit})\gexec
+    GRANT ALL PRIVILEGES ON DATABASE ${local.db_ident} TO ${local.user_ident};
+    \connect ${local.db_ident}
+    GRANT ALL ON SCHEMA public TO ${local.user_ident};
+  SQL
+}
+
 resource "null_resource" "pg_setup" {
   triggers = {
     db_vm_id = var.db_vm_id
@@ -21,15 +41,9 @@ resource "null_resource" "pg_setup" {
       "for i in $(seq 1 30); do pg_isready -h localhost -U postgres && break || sleep 10; done",
       "pg_isready -h localhost -U postgres || (echo 'PostgreSQL did not start in time' && exit 1)",
 
-      # Create user idempotently
-      "sudo -u postgres psql -tc \"SELECT 1 FROM pg_roles WHERE rolname='${var.db_user}'\" | grep -q 1 || sudo -u postgres psql -c \"CREATE USER ${var.db_user} WITH PASSWORD '${var.db_password}';\"",
-
-      # Create DB idempotently
-      "sudo -u postgres psql -tc \"SELECT 1 FROM pg_database WHERE datname='${var.db_name}'\" | grep -q 1 || sudo -u postgres createdb -O ${var.db_user} ${var.db_name}",
-
-      # Grant permissions
-      "sudo -u postgres psql -c \"GRANT ALL PRIVILEGES ON DATABASE ${var.db_name} TO ${var.db_user};\"",
-      "sudo -u postgres psql -d ${var.db_name} -c \"GRANT ALL ON SCHEMA public TO ${var.db_user};\"",
+      # Create user + database and grant permissions
+      "set -e",
+      "echo '${base64encode(local.setup_sql)}' | base64 -d | sudo -u postgres psql -v ON_ERROR_STOP=1",
 
       "echo 'PostgreSQL setup complete.'"
     ]

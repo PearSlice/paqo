@@ -29,6 +29,6 @@ output "jdbc_url" {
 }
 
 output "object_storage_namespace" {
-  description = "Tenancy namespace — use this for OCIR_NAMESPACE"
+  description = "Tenancy Object Storage namespace"
   value       = data.oci_objectstorage_namespace.ns.namespace
 }

@@ -10,6 +10,10 @@ terraform {
       source  = "integrations/github"
       version = "~> 6.0"
     }
+    null = {
+      source  = "hashicorp/null"
+      version = "~> 3.2"
+    }
   }
 }
 
@@ -46,7 +50,7 @@ data "oci_core_images" "arm_ol8" {
   sort_order               = "DESC"
 }
 
-# ─── Resolve tenancy namespace (used for OCIR and Object Storage) ─────────────
+# ─── Resolve tenancy namespace (used for Object Storage) ──────────────────────
 data "oci_objectstorage_namespace" "ns" {
   compartment_id = oci_identity_compartment.main.id
 }
@@ -120,10 +124,6 @@ module "github_secrets" {
 
   # Repository secrets
   repo_secrets = {
-    OCIR_REGION         = var.ocir_region
-    OCIR_NAMESPACE      = data.oci_objectstorage_namespace.ns.namespace
-    OCIR_USERNAME       = var.ocir_username
-    OCIR_TOKEN          = var.ocir_token
     OCI_SSH_PRIVATE_KEY = file(replace(var.ssh_public_key_path, ".pub", ""))
     OCI_SSH_PUBLIC_KEY  = file(var.ssh_public_key_path)
     OCI_API_KEY_PEM     = file(var.private_key_path)
