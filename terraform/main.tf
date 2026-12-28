@@ -121,11 +121,12 @@ module "github_secrets" {
   github_repo      = var.gh_repo
   environment_name = "production"
 
-  # Repository secrets
+  # Repository secrets. Key files are trimmed because the workflow adds a newline when
+  # it writes them; untrimmed, every run would change the secrets.
   repo_secrets = {
-    OCI_SSH_PRIVATE_KEY = file(replace(var.ssh_public_key_path, ".pub", ""))
-    OCI_SSH_PUBLIC_KEY  = file(var.ssh_public_key_path)
-    OCI_API_KEY_PEM     = file(var.private_key_path)
+    OCI_SSH_PRIVATE_KEY = trimspace(file(replace(var.ssh_public_key_path, ".pub", "")))
+    OCI_SSH_PUBLIC_KEY  = trimspace(file(var.ssh_public_key_path))
+    OCI_API_KEY_PEM     = trimspace(file(var.private_key_path))
     TF_TENANCY_OCID     = var.tenancy_ocid
     TF_USER_OCID        = var.user_ocid
     TF_FINGERPRINT      = var.fingerprint

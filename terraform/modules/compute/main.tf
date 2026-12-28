@@ -25,12 +25,17 @@ resource "oci_core_instance" "app" {
   }
 
   metadata = {
-    ssh_authorized_keys = file(var.ssh_public_key_path)
+    ssh_authorized_keys = trimspace(file(var.ssh_public_key_path))
     user_data           = base64encode(file("${path.module}/cloud-init/app.yaml"))
   }
 
   timeouts {
     create = "20m"
+  }
+
+  # A newer Oracle Linux image must not rebuild a running VM (and wipe its disk)
+  lifecycle {
+    ignore_changes = [source_details[0].source_id]
   }
 }
 
@@ -61,12 +66,17 @@ resource "oci_core_instance" "db" {
   }
 
   metadata = {
-    ssh_authorized_keys = file(var.ssh_public_key_path)
+    ssh_authorized_keys = trimspace(file(var.ssh_public_key_path))
     user_data           = base64encode(file("${path.module}/cloud-init/db.yaml"))
   }
 
   timeouts {
     create = "20m"
+  }
+
+  # A newer Oracle Linux image must not rebuild a running VM (and wipe its disk)
+  lifecycle {
+    ignore_changes = [source_details[0].source_id]
   }
 }
 
