@@ -103,6 +103,11 @@ variable "db_password" {
   description = "PostgreSQL application user password"
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = length(var.db_password) > 0
+    error_message = "db_password must not be empty (in CI: set the DB_PASSWORD secret on the production environment)."
+  }
 }
 
 # ─── GitHub ───────────────────────────────────────────────────────────────────
@@ -120,21 +125,4 @@ variable "gh_owner" {
 variable "gh_repo" {
   description = "Repository name (without owner prefix)"
   type        = string
-}
-
-# ─── OCIR ─────────────────────────────────────────────────────────────────────
-variable "ocir_region" {
-  description = "OCIR hostname (e.g. fra.ocir.io)"
-  type        = string
-}
-
-variable "ocir_username" {
-  description = "OCIR login: <tenancy-namespace>/<oci-username>"
-  type        = string
-}
-
-variable "ocir_token" {
-  description = "OCI Auth Token used as OCIR password"
-  type        = string
-  sensitive   = true
 }

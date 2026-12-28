@@ -13,9 +13,7 @@ on:
       - '**.md'
 
 env:
-  OCIR_REGION: ${{ secrets.OCIR_REGION }}
-  OCIR_NAMESPACE: ${{ secrets.OCIR_NAMESPACE }}
-  IMAGE_NAME: quarkus-service
+  REGISTRY: ghcr.io
   JAVA_VERSION: '21'
 
 jobs:
@@ -55,7 +53,7 @@ jobs:
           QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://localhost:5432/testdb
           QUARKUS_DATASOURCE_USERNAME: testuser
           QUARKUS_DATASOURCE_PASSWORD: testpassword
-          QUARKUS_HIBERNATE_ORM_DATABASE_GENERATION: drop-and-create
+          QUARKUS_HIBERNATE_ORM_SCHEMA_MANAGEMENT_STRATEGY: drop-and-create
 
       - name: Upload test results
         if: always()
@@ -65,51 +63,43 @@ jobs:
           path: target/surefire-reports/
 
   # ─── Build native image ────────────────────────────────────────────────────
+  # Runs natively on an ARM64 runner (matches the OCI A1 VMs) — no QEMU needed.
   build:
     name: Build Native Image (ARM64)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Java ${{ env.JAVA_VERSION }}
-        uses: actions/setup-java@v4
-        with:
-          java-version: ${{ env.JAVA_VERSION }}
-          distribution: temurin
-          cache: maven
-
-      - name: Set up QEMU (for ARM64 cross-build)
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to OCIR
+      - name: Login to GHCR
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.OCIR_REGION }}
-          username: ${{ secrets.OCIR_USERNAME }}
-          password: ${{ secrets.OCIR_TOKEN }}
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate image tags
         id: meta
         run: |
-          SHA_SHORT=$(git rev-parse --short HEAD)
-          echo "sha=${SHA_SHORT}" >> $GITHUB_OUTPUT
-          echo "image=${{ env.OCIR_REGION }}/${{ env.OCIR_NAMESPACE }}/${{ env.IMAGE_NAME }}" >> $GITHUB_OUTPUT
+          # GHCR image names must be lowercase
+          echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          # Fixed 7-char SHA — cd.yml derives the same tag from head_sha
+          echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - name: Build native image for ARM64
+      - name: Build native executable (in Mandrel builder container)
         run: |
-          ./mvnw package -Pnative -DskipTests \
+          ./mvnw package -Dnative -DskipTests \
             -Dquarkus.native.container-build=true \
-            -Dquarkus.native.container-build-args="--platform linux/arm64" \
-            -Dquarkus.native.builder-image=quay.io/quarkus/ubi-quarkus-mandrel-builder-image:jdk-21 \
-            -Dquarkus.container-image.build=false
+            -Dquarkus.native.builder-image=quay.io/quarkus/ubi-quarkus-mandrel-builder-image:jdk-21
 
       - name: Build & push Docker image
         uses: docker/build-push-action@v5
@@ -124,5 +114,5 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Output image digest
+      - name: Output image
         run: echo "Pushed ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha }}"
