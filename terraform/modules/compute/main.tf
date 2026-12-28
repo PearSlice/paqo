@@ -34,7 +34,7 @@ resource "oci_core_instance" "app" {
   }
 }
 
-# ─── DB VM (private subnet) ───────────────────────────────────────────────────
+# ─── DB VM (own subnet) ───────────────────────────────────────────────────────
 resource "oci_core_instance" "db" {
   compartment_id      = var.compartment_ocid
   display_name        = "${var.project_name}-db"
@@ -54,8 +54,8 @@ resource "oci_core_instance" "db" {
   }
 
   create_vnic_details {
-    subnet_id        = var.private_subnet_id
-    assign_public_ip = false
+    subnet_id        = var.db_subnet_id
+    assign_public_ip = true # outbound internet only; ingress is closed in the network module
     nsg_ids          = [var.db_nsg_id]
     hostname_label   = "${var.project_name}-db"
   }

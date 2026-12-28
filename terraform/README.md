@@ -2,7 +2,8 @@
 
 Provisions two Always-Free ARM VMs on Oracle Cloud:
 - **App VM** (public subnet) — runs your Quarkus native container via Docker
-- **DB VM** (private subnet) — runs PostgreSQL 16, reachable only from the app VM
+- **DB VM** (separate subnet) — runs PostgreSQL 16, reachable only from the app VM.
+  It has a public IP for outbound traffic only, because Free Tier accounts can't create a NAT gateway; the firewall rules block all inbound internet traffic
 
 ## Architecture
 
@@ -13,9 +14,9 @@ Internet
 [App VM] ── public subnet (10.0.1.0/24)
    │         NSG allows: 22 (SSH), 8080 (HTTP)
    │
-   │ private subnet (10.0.2.0/24)
+   │ DB subnet (10.0.2.0/24)
    ▼
-[DB VM]   NSG allows: 5432 only from app NSG
+[DB VM]   allows: 5432 only from app NSG, 22 only from the app subnet
 ```
 
 ## Prerequisites

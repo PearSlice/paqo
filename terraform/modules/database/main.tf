@@ -58,7 +58,7 @@ resource "null_resource" "pg_setup" {
       timeout = "10m"
       agent   = false
 
-      # Jump through app VM since DB is in private subnet
+      # Jump through app VM since the DB VM only accepts SSH from the app subnet
       bastion_host        = var.app_public_ip
       bastion_user        = "opc"
       bastion_private_key = file(var.ssh_private_key_path)
